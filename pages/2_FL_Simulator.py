@@ -124,7 +124,7 @@ if submitted:
                     class_names=prepared.class_names,
                     split_indices={
                         "train": prepared.train_indices,
-                        "validation": prepared.val_indices,
+                        "validation": prepared.validation_indices,
                         "test": prepared.test_indices,
                     },
                     modeling_rows=len(modeling_table),
