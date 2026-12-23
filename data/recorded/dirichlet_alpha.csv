@@ -1,0 +1,5 @@
+Model,Accuracy,Balanced_Accuracy,Macro_Precision,Macro_Recall,Macro_F1,ROC_AUC_OVR,Dirichlet_Alpha
+FedProx alpha=0.1,0.8195,0.6574,0.7519,0.6574,0.6469,0.9277,0.1
+FedProx alpha=0.3,0.8214,0.6619,0.7959,0.6619,0.6557,0.9282,0.3
+FedProx alpha=1.0,0.8218,0.6631,0.8019,0.6631,0.6582,0.9284,1.0
+FedProx alpha=3.0,0.822,0.6636,0.805,0.6636,0.659,0.9284,3.0

@@ -1,0 +1,4 @@
+Model,Accuracy,Balanced_Accuracy,Macro_Precision,Macro_Recall,Macro_F1,ROC_AUC_OVR,Dropout_Rate
+FedProx Non-IID dropout=0.0,0.8214,0.6619,0.7959,0.6619,0.6557,0.9282,0.0
+FedProx Non-IID dropout=0.2,0.8187,0.6558,0.7521,0.6558,0.6445,0.9259,0.2
+FedProx Non-IID dropout=0.4,0.8229,0.6665,0.811,0.6665,0.6677,0.9277,0.4
