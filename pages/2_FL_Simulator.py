@@ -1,5 +1,6 @@
 from datetime import datetime
 from pathlib import Path
+from huggingface_hub import hf_hub_download
 import uuid
 
 import numpy as np
@@ -45,59 +46,110 @@ with st.form("experiment_config"):
         compression = st.checkbox("Compress client updates with int8 quantization", value=False)
     submitted = st.form_submit_button("Start experiment", type="primary", width="stretch")
 
+
 if submitted:
     root = Path(data_dir).expanduser()
-    required = ["studentInfo.csv", "studentRegistration.csv", "studentAssessment.csv", "assessments.csv", "studentVle.csv"]
+
+    required = [
+        "studentInfo.csv",
+        "studentRegistration.csv",
+        "studentAssessment.csv",
+        "assessments.csv",
+    ]
+
     missing = [name for name in required if not (root / name).is_file()]
+
     if missing:
         st.error("Dataset is incomplete. Missing: " + ", ".join(missing))
     else:
         try:
-            with st.spinner("Preparing OULAD features and running the requested experiment… This may take a while."):
-                source_paths = [root / name for name in required]
+            with st.spinner("Downloading and preparing OULAD dataset..."):
+
+                root.mkdir(parents=True, exist_ok=True)
+
+                vle_path = root / "studentVle.csv"
+
+                if not vle_path.exists():
+                    hf_hub_download(
+                        repo_id="saurabh711/oulad-studentvle",
+                        filename="studentVle.csv",
+                        repo_type="dataset",
+                        local_dir=str(root),
+                    )
+
+                if not vle_path.is_file():
+                    raise FileNotFoundError("studentVle.csv download failed.")
+
+                source_paths = [root / name for name in required] + [vle_path]
+
                 source_files = fingerprint_files(source_paths, base_dir=root)
+
                 tables = load_oulad(root)
+
                 modeling_table = build_modeling_table(
-                    tables["studentInfo"], tables["studentRegistration"],
-                    tables["studentAssessment"], tables["assessments"],
-                    root / "studentVle.csv", chunk_size=500_000,
+                    tables["studentInfo"],
+                    tables["studentRegistration"],
+                    tables["studentAssessment"],
+                    tables["assessments"],
+                    vle_path,
+                    chunk_size=500_000,
                 )
+
                 if source_files != fingerprint_files(source_paths, base_dir=root):
-                    raise RuntimeError("An OULAD source file changed during data loading; results were not saved.")
+                    raise RuntimeError(
+                        "An OULAD source file changed during data loading; results were not saved."
+                    )
+
                 prepared = prepare_data(modeling_table, seed=int(seed))
+
                 config = ExperimentConfig(
-                    n_clients=int(n_clients), rounds=int(rounds), local_epochs=int(local_epochs),
-                    dirichlet_alpha=float(alpha), fedprox_mu=float(mu),
-                    learning_rate=float(learning_rate), seed=int(seed),
-                    dropout_rate=float(dropout_rate), compression=bool(compression),
+                    n_clients=int(n_clients),
+                    rounds=int(rounds),
+                    local_epochs=int(local_epochs),
+                    dirichlet_alpha=float(alpha),
+                    fedprox_mu=float(mu),
+                    learning_rate=float(learning_rate),
+                    seed=int(seed),
+                    dropout_rate=float(dropout_rate),
+                    compression=bool(compression),
                 )
+
                 result = run_single_federated_experiment(
                     prepared.X_train, prepared.y_train,
                     prepared.X_val, prepared.y_val,
                     prepared.X_test, prepared.y_test,
-                    method=method_label.lower(), distribution=distribution,
-                    config=config, class_names=prepared.class_names,
+                    method=method_label.lower(),
+                    distribution=distribution,
+                    config=config,
+                    class_names=prepared.class_names,
                     split_indices={
                         "train": prepared.train_indices,
-                        "validation": prepared.validation_indices,
+                        "validation": prepared.val_indices,
                         "test": prepared.test_indices,
                     },
                     modeling_rows=len(modeling_table),
                 )
+
                 result["feature_names"] = prepared.feature_names
+
                 def json_number(value):
                     number = float(value)
                     return number if np.isfinite(number) else None
+
                 result["preprocessing_metadata"] = {
                     "target": "final_result",
                     "group_column_excluded": "id_student",
                     "imputation": "training-set median",
                     "scaler": "StandardScaler fit on training data",
-                    "train_medians": {str(k): json_number(v) for k, v in prepared.train_medians.items()},
+                    "train_medians": {
+                        str(k): json_number(v)
+                        for k, v in prepared.train_medians.items()
+                    },
                     "scaler_mean": [json_number(v) for v in prepared.scaler.mean_],
                     "scaler_scale": [json_number(v) for v in prepared.scaler.scale_],
                     "scaler_var": [json_number(v) for v in prepared.scaler.var_],
                 }
+
                 result["provenance"] = {
                     "dataset_directory": str(root.resolve()),
                     "source_files": source_files,
@@ -109,8 +161,15 @@ if submitted:
                     "target": "final_result",
                     "split_index_space": "modeling_table rows after target filtering and index reset",
                 }
-                run_id = datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
+
+                run_id = (
+                    datetime.now().strftime("%Y%m%d-%H%M%S")
+                    + "-"
+                    + uuid.uuid4().hex[:6]
+                )
+
                 run_path = save_experiment(result, RUNS, run_id)
+
             st.session_state["active_run"] = {
                 "run_id": run_id,
                 "result": result,
@@ -119,12 +178,19 @@ if submitted:
                 "train_size": len(prepared.y_train),
                 "test_size": len(prepared.y_test),
             }
+
             st.success(f"Run completed and saved to {run_path.relative_to(RUNS.parent)}")
             st.dataframe(result["results"], hide_index=True, width="stretch")
+
         except (OSError, KeyError, ValueError, RuntimeError) as exc:
             st.error(f"Experiment could not be completed: {exc}")
+
         except Exception as exc:
-            st.error(f"Unexpected error while running the experiment: {type(exc).__name__}: {exc}")
+            st.error(
+                f"Unexpected error while running the experiment: "
+                f"{type(exc).__name__}: {exc}"
+            )
+
 
 st.subheader("Verified baseline defaults")
 st.caption("Defaults match the notebook/report configuration. The selected client count, rounds, and hyperparameters are recorded with each new run.")
